@@ -15,8 +15,10 @@
       }
     },
     "production": {
-      "image": "latest",
       "node": "22.14.0",
+      "android": {
+        "image": "latest"
+      },
       "autoIncrement": true
     }
   },
