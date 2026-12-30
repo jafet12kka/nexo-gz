@@ -1,7 +1,8 @@
 {
   "expo": {
-    "name": "NEXO GG",
-    "slug": "nexo-gg",
+    "name": "NEXO GZ",
+    "slug": "nexo-gz",
+    "owner": "alezis-team",
     "version": "1.0.0",
     "orientation": "portrait",
     "scheme": "nexogg",
