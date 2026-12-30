@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "NEXO GG",
+    "slug": "nexo-gg",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "nexogg",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "backgroundColor": "#0B0B12"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.jafet12kka.nexogg"
+    },
+    "android": {
+      "package": "com.jafet12kka.nexogg",
+      "adaptiveIcon": {
+        "backgroundColor": "#0B0B12"
+      }
+    },
+    "web": {
+      "bundler": "metro"
+    }
+  }
+}
