@@ -21,6 +21,10 @@ export default function App() {
   const [busqueda, setBusqueda] = useState('');
   const [resultados, setResultados] = useState([]);
   const [cargando, setCargando] = useState(false);
+  const [chatCon, setChatCon] = useState(null);
+  const [mensajes, setMensajes] = useState([]);
+  const [texto, setTexto] = useState('');
+  const [conversaciones, setConversaciones] = useState([]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setUser(data.session?.user ?? null));
@@ -30,9 +34,43 @@ export default function App() {
 
   useEffect(() => {
     if (!user) { setPerfil(null); return; }
-    supabase.from('profiles').select('*').eq('id', user.id).single()
-      .then(({ data }) => setPerfil(data));
+    supabase.from('profiles').select('*').eq('id', user.id).single().then(({ data }) => setPerfil(data));
+    cargarConversaciones();
   }, [user]);
+
+  const cargarConversaciones = async () => {
+    if (!user) return;
+    const { data } = await supabase.from('messages').select('*')
+      .or(`sender_id.eq.${user.id},receiver_id.eq.${user.id}`)
+      .order('created_at', { ascending: false }).limit(50);
+    const ids = [...new Set((data || []).map(m => m.sender_id === user.id ? m.receiver_id : m.sender_id))];
+    if (!ids.length) return setConversaciones([]);
+    const { data: perfiles } = await supabase.from('profiles').select('*').in('id', ids);
+    setConversaciones(perfiles || []);
+  };
+
+  useEffect(() => {
+    if (!chatCon || !user) return;
+    const cargar = async () => {
+      const { data } = await supabase.from('messages').select('*')
+        .or(`and(sender_id.eq.${user.id},receiver_id.eq.${chatCon.id}),and(sender_id.eq.${chatCon.id},receiver_id.eq.${user.id})`)
+        .order('created_at', { ascending: true });
+      setMensajes(data || []);
+    };
+    cargar();
+    const canal = supabase.channel('chat-' + chatCon.id)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, cargar)
+      .subscribe();
+    return () => supabase.removeChannel(canal);
+  }, [chatCon]);
+
+  const enviar = async () => {
+    const t = texto.trim();
+    if (!t || !chatCon) return;
+    setTexto('');
+    const { error } = await supabase.from('messages').insert({ sender_id: user.id, receiver_id: chatCon.id, content: t });
+    if (error) Alert.alert('Error', error.message);
+  };
 
   const registrar = async () => {
     const u = username.trim().toLowerCase().replace('@', '');
@@ -56,11 +94,11 @@ export default function App() {
     if (error) Alert.alert('Error', 'Correo o clave incorrectos');
   };
 
-  const buscar = async (texto) => {
-    setBusqueda(texto);
-    const q = texto.trim().toLowerCase().replace('@', '');
+  const buscar = async (textoBusqueda) => {
+    setBusqueda(textoBusqueda);
+    const q = textoBusqueda.trim().toLowerCase().replace('@', '');
     if (!q) return setResultados([]);
-    const { data } = await supabase.from('profiles').select('*').ilike('username', `%${q}%`).limit(20);
+    const { data } = await supabase.from('profiles').select('*').ilike('username', `%${q}%`).neq('id', user.id).limit(20);
     setResultados(data || []);
   };
 
@@ -85,19 +123,51 @@ export default function App() {
     );
   }
 
+  if (chatCon) {
+    return (
+      <View style={styles.container}>
+        <StatusBar style="light" />
+        <TouchableOpacity onPress={() => { setChatCon(null); cargarConversaciones(); }}>
+          <Text style={styles.cambiar}>← Volver</Text>
+        </TouchableOpacity>
+        <Text style={styles.chatTitulo}>@{chatCon.username}</Text>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 20 }}>
+          {mensajes.map((m) => (
+            <View key={m.id} style={[styles.burbuja, m.sender_id === user.id ? styles.mia : styles.suya]}>
+              <Text style={styles.burbujaTexto}>{m.content}</Text>
+            </View>
+          ))}
+          {!mensajes.length && <Text style={styles.cardText}>Sin mensajes aún. Di hola ps 👋</Text>}
+        </ScrollView>
+        <View style={styles.filaEnviar}>
+          <TextInput style={[styles.input, { flex: 1, marginBottom: 0 }]} placeholder="Escribe un mensaje..." placeholderTextColor="#888" value={texto} onChangeText={setTexto} />
+          <TouchableOpacity style={styles.enviar} onPress={enviar}><Text style={styles.buttonText}>➤</Text></TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 40 }}>
       <StatusBar style="light" />
       <Text style={styles.logo}>NEXO GG</Text>
-      <Text style={styles.sub}>Hola @{perfil?.username || '...' } 🔥</Text>
+      <Text style={styles.sub}>Hola @{perfil?.username || '...'} 🔥</Text>
       <TextInput style={styles.input} placeholder="🔍 Buscar @usuario" placeholderTextColor="#888" autoCapitalize="none" value={busqueda} onChangeText={buscar} />
       {resultados.map((p) => (
-        <View key={p.id} style={styles.card}>
+        <TouchableOpacity key={p.id} style={styles.card} onPress={() => setChatCon(p)}>
           <Text style={styles.cardTitle}>@{p.username}</Text>
-          <Text style={styles.cardText}>{p.display_name || p.username}</Text>
-        </View>
+          <Text style={styles.cardText}>Toca para enviar mensaje 💬</Text>
+        </TouchableOpacity>
       ))}
-      <View style={styles.card}><Text style={styles.cardTitle}>🎮 Salas activas</Text><Text style={styles.cardText}>Encuentra jugadores y arma tu equipo.</Text></View>
+      <Text style={styles.seccion}>💬 Mensajes</Text>
+      {conversaciones.map((p) => (
+        <TouchableOpacity key={p.id} style={styles.card} onPress={() => setChatCon(p)}>
+          <Text style={styles.cardTitle}>@{p.username}</Text>
+          <Text style={styles.cardText}>Abrir conversación</Text>
+        </TouchableOpacity>
+      ))}
+      {!conversaciones.length && <Text style={styles.cardText}>Busca un @usuario para empezar a chatear.</Text>}
+      <View style={[styles.card, { marginTop: 16 }]}><Text style={styles.cardTitle}>🎮 Salas activas</Text><Text style={styles.cardText}>Encuentra jugadores y arma tu equipo.</Text></View>
       <View style={styles.card}><Text style={styles.cardTitle}>🏆 Torneos</Text><Text style={styles.cardText}>Compite y sube en el ranking.</Text></View>
       <TouchableOpacity style={styles.salir} onPress={() => supabase.auth.signOut()}>
         <Text style={styles.buttonText}>CERRAR SESIÓN</Text>
@@ -110,12 +180,20 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0B0B12', padding: 24, paddingTop: 60 },
   logo: { color: '#A855F7', fontSize: 42, fontWeight: '900', textAlign: 'center' },
   sub: { color: '#CCCCCC', fontSize: 16, textAlign: 'center', marginBottom: 32 },
+  seccion: { color: '#FFF', fontSize: 22, fontWeight: '900', marginVertical: 16 },
+  chatTitulo: { color: '#FFF', fontSize: 26, fontWeight: '900', marginVertical: 16 },
   card: { backgroundColor: '#171724', borderRadius: 16, padding: 20, marginBottom: 16 },
   cardTitle: { color: '#FFFFFF', fontSize: 20, fontWeight: 'bold', marginBottom: 8 },
   cardText: { color: '#AAAAAA', fontSize: 15 },
   button: { backgroundColor: '#A855F7', borderRadius: 14, padding: 18, marginTop: 12 },
   salir: { backgroundColor: '#2A2A3A', borderRadius: 14, padding: 18, marginTop: 12 },
   buttonText: { color: '#FFFFFF', fontSize: 17, fontWeight: '900', textAlign: 'center' },
-  cambiar: { color: '#A855F7', fontSize: 16, fontWeight: 'bold', textAlign: 'center', marginTop: 20 },
+  cambiar: { color: '#A855F7', fontSize: 16, fontWeight: 'bold', marginTop: 20 },
   input: { backgroundColor: '#171724', color: '#FFF', borderRadius: 14, padding: 16, marginBottom: 14, fontSize: 16 },
+  burbuja: { borderRadius: 16, padding: 12, marginBottom: 10, maxWidth: '80%' },
+  mia: { backgroundColor: '#A855F7', alignSelf: 'flex-end' },
+  suya: { backgroundColor: '#171724', alignSelf: 'flex-start' },
+  burbujaTexto: { color: '#FFF', fontSize: 16 },
+  filaEnviar: { flexDirection: 'row', gap: 10, paddingBottom: 24 },
+  enviar: { backgroundColor: '#A855F7', borderRadius: 14, paddingHorizontal: 20, justifyContent: 'center' },
 });
